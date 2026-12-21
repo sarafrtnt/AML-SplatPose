@@ -30,6 +30,9 @@ pre_parser.add_argument("-wandb", type=int, help="whether we track with wandb", 
 pre_parser.add_argument("-train", type=int, help="whether we train or look for a saved model", default=1)                   
 pre_parser.add_argument("-v", type=int, help="verbosity", default=0)                        
 pre_parser.add_argument("-data_path", type=str, help="path pointing towards the usable data set", default="MAD-Sim_3dgs/")                        
+# [AML] nuovi argomenti
+pre_parser.add_argument("-out_dir", type=str, help="cartella dove salvare i risultati (es. su Drive); vuota = cartella del modello", default="")
+pre_parser.add_argument("-max_test", type=int, help="numero massimo di immagini di test (0 = tutte)", default=0)
 
 lego_args = pre_parser.parse_args()
 
@@ -108,10 +111,13 @@ from utils_pose_est import ModelHelper, update_config
 from aupro import calculate_au_pro_au_roc
 
 
-test_images, reference_images, all_labels, gt_masks, times = main_pose_estimation(cur_class=config["classname"],
+test_images, reference_images, all_labels, gt_masks, times, poses, filenames = main_pose_estimation(
+                                                                                  cur_class=config["classname"],
                                                                                   model_dir_location=result_dir,
                                                                                   k=config["k"], verbose=config["verbose"],
-                                                                                  data_dir=None)
+                                                                                  data_dir=None,
+                                                                                  gauss_iters=config["3dgs_iters"],
+                                                                                  max_test=lego_args.max_test)
 
 if config["wandb"] != 0:
     my_data = [[i, times[i]] for i in range(len(times))]
@@ -198,3 +204,53 @@ if config["wandb"] != 0:
     })
 
 
+# [AML] salvataggio dei risultati per le altre fasi del progetto
+import json
+import shutil
+from PIL import Image
+
+out_dir = lego_args.out_dir
+if out_dir:
+    out_dir = os.path.join(out_dir, f"{config['prefix']}_{config['seed']}", config["classname"])
+else:
+    out_dir = result_dir
+per_image_dir = os.path.join(out_dir, "per_image")
+os.makedirs(per_image_dir, exist_ok=True)
+
+# copia dello splat (per poterlo riusare con -train 0 dopo un reset di Colab)
+if out_dir != result_dir:
+    splat_src = os.path.join(result_dir, "point_cloud", f"iteration_{config['3dgs_iters']}")
+    splat_dst = os.path.join(out_dir, "splat", "point_cloud", f"iteration_{config['3dgs_iters']}")
+    if os.path.exists(splat_dst):
+        shutil.rmtree(splat_dst)
+    shutil.copytree(splat_src, splat_dst)
+    shutil.copy(os.path.join(result_dir, "cfg_args"), os.path.join(out_dir, "splat", "cfg_args"))
+
+for idx in range(len(test_images)):
+    name = os.path.splitext(filenames[idx])[0]
+    ref = (reference_images[idx].clamp(0, 1).permute(1, 2, 0).numpy() * 255).astype(np.uint8)
+    Image.fromarray(ref).save(os.path.join(per_image_dir, f"{name}_ref.png"))
+    np.savez_compressed(os.path.join(per_image_dir, f"{name}.npz"),
+                        anomaly_map=scores[idx].astype(np.float16),   # 224x224, normalizzata 0-1 su tutta la classe
+                        gt_mask=gt_mask[idx],                         # 224x224
+                        label=int(all_labels[idx]),
+                        init_pose=poses[idx]["init_pose"],
+                        refine_R=poses[idx]["refine_R"],
+                        refine_T=poses[idx]["refine_T"],
+                        time_ms=times[idx])
+
+metrics = {
+    "classname": config["classname"],
+    "gauss_iters": config["3dgs_iters"],
+    "k": config["k"],
+    "n_test": len(test_images),
+    "image_auroc": float(img_roc_auc),
+    "pixel_auroc": float(per_pixel_rocauc),
+    "aupro": float(au_pro),
+    "avg_time_ms": float(np.mean(times)),
+    "score_min": float(min_anomaly_score),
+    "score_max": float(max_anomaly_score),
+}
+with open(os.path.join(out_dir, "metrics.json"), "w") as f:
+    json.dump(metrics, f, indent=2)
+print("Risultati salvati in:", out_dir)

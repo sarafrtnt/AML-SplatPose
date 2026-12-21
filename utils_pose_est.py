@@ -405,15 +405,25 @@ def update_config(config):
     return config
 
 
+_LOFTR_MATCHER = None
+
+def get_loftr_matcher():
+    # [AML] carica LoFTR una sola volta e lo riusa per tutte le immagini di test
+    global _LOFTR_MATCHER
+    if _LOFTR_MATCHER is None:
+        # The default config uses dual-softmax.
+        # The outdoor and indoor models share the same config.
+        # You can change the default values like thr and coarse_match_type.
+        _default_cfg = deepcopy(default_cfg)
+        _default_cfg['coarse']['temp_bug_fix'] = True  # set to False when using the old ckpt
+        matcher = LoFTR(config=_default_cfg)
+        matcher.load_state_dict(torch.load("PAD_utils/model/indoor_ds_new.ckpt")['state_dict'])
+        _LOFTR_MATCHER = matcher.eval().cuda()
+    return _LOFTR_MATCHER
+
+
 def pose_retrieval_loftr(imgs,obs_img,poses):
-    # The default config uses dual-softmax.
-    # The outdoor and indoor models share the same config.
-    # You can change the default values like thr and coarse_match_type.
-    _default_cfg = deepcopy(default_cfg)
-    _default_cfg['coarse']['temp_bug_fix'] = True  # set to False when using the old ckpt
-    matcher = LoFTR(config=_default_cfg)
-    matcher.load_state_dict(torch.load("PAD_utils/model/indoor_ds_new.ckpt")['state_dict'])
-    matcher = matcher.eval().cuda()
+    matcher = get_loftr_matcher()
     if obs_img.shape[-1] == 3:
         query_img = cv2.cvtColor(obs_img, cv2.COLOR_RGB2GRAY)
     img0 = torch.from_numpy(query_img)[None][None].cuda() / 255.

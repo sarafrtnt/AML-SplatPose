@@ -17,7 +17,8 @@ classnames = ["01Gorilla", "02Unicorn", "03Mallard", "04Turtle", "05Whale", "06B
               "09Swan", "10Sheep", "11Pig", "12Zalika", "13Pheonix", "14Elephant", "15Parrot", "16Cat", "17Scorpion",
               "18Obesobeso", "19Bear", "20Puppy"]
 
-def main_pose_estimation(cur_class, model_dir_location, k=150, verbose=False, data_dir=None):
+def main_pose_estimation(cur_class, model_dir_location, k=150, verbose=False, data_dir=None,
+                         gauss_iters=30000, max_test=0):
     
     model_dir = model_dir_location
     data_dir = "MAD-Sim/" if data_dir is None else data_dir
@@ -59,9 +60,18 @@ def main_pose_estimation(cur_class, model_dir_location, k=150, verbose=False, da
     gt_masks = list()
     times = list()
     
+    # [AML] max_test > 0: usa solo max_test immagini di test, prese a intervalli regolari
+    # (cosi' ci sono sia immagini buone sia difettose)
+    if max_test and max_test < len(testset):
+        test_indices = np.linspace(0, len(testset) - 1, max_test).astype(int).tolist()
+    else:
+        test_indices = list(range(len(testset)))
+    poses = list()
+    filenames = list()
+
     print("STARTING POSE ESTIMATION")
     
-    for i in tqdm(range(len(testset))):
+    for n_done, i in enumerate(test_indices):
         cur_path = testset.images[i].split("/")
         filename = f"{cur_path[-2]}_{cur_path[-1]}.png"
 
@@ -92,7 +102,7 @@ def main_pose_estimation(cur_class, model_dir_location, k=150, verbose=False, da
         gaussians = DiffGaussianModel(dataset.sh_degree, c2w_init, cam_transf)
         gaussians.load_ply(os.path.join(model_dir,
                                         "point_cloud",
-                                        "iteration_" + str(30000),
+                                        "iteration_" + str(gauss_iters),
                                         "point_cloud.ply"))
         init_image = None
 
@@ -137,19 +147,27 @@ def main_pose_estimation(cur_class, model_dir_location, k=150, verbose=False, da
 
                 normal_images.append(set_entry[0].cpu().detach())
                 reference_images.append(rendering.cpu().detach())
+                # [AML] posa stimata: posa iniziale (retrieval) + correzione appresa (R, T)
+                R_ref, T_ref, _ = cam_transf()
+                poses.append({"init_pose": c2w_init.cpu().numpy(),
+                              "refine_R": R_ref.detach().cpu().numpy(),
+                              "refine_T": T_ref.detach().cpu().numpy()})
+                filenames.append(filename)
 
         end.record()
         torch.cuda.synchronize()
         times.append(start.elapsed_time(end))
+        # [AML] avanzamento visibile anche dentro una cella %%bash
+        print(f"[{n_done + 1}/{len(test_indices)}] {filename}: {times[-1] / 1000:.1f} s", flush=True)
         
     print("all labels:", all_labels, len(all_labels))
-    for i in range(5):
+    for i in range(min(5, len(normal_images))):
         print(f"norm: {normal_images[i].shape}. ref: {reference_images[i].shape}. gt: {gt_masks[i].shape}")
     
-    assert len(normal_images) == len(reference_images) == len(testset), f"Wrongly sized sets!" \
-                                                                         f"{len(normal_images)}. {len(reference_images)}. {len(testset)}"
+    assert len(normal_images) == len(reference_images) == len(test_indices), f"Wrongly sized sets!" \
+                                                                         f"{len(normal_images)}. {len(reference_images)}. {len(test_indices)}"
     assert len(normal_images) == len(gt_masks), f"Wrongly sized sets! {len(normal_images)}. {len(gt_masks)}"
-    return normal_images, reference_images, all_labels, gt_masks, times
+    return normal_images, reference_images, all_labels, gt_masks, times, poses, filenames
  
  
 def evaluate_pose_estimation(cur_class, model_dir_location, k=150, verbose=False):
