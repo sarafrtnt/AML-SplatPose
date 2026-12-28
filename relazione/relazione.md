@@ -2,7 +2,7 @@
 
 Advanced Machine Learning, anno accademico 2026-27. TA: Silvio Chito
 
-Autrici: Sara **[DA FARE: cognome]**, **[DA FARE: nome e cognome]**, **[DA FARE: nome e cognome]**, **[DA FARE: nome e cognome]**
+Autrici: Sara Fortunato, Federica Giordano, Diana Lisi, Francesca Roscigno
 
 **Come usare questa bozza.** Dove c’è scritto DA FARE manca qualcosa. Le righe “In parole semplici” sono spiegazioni per noi, da cancellare prima della consegna. Ognuna scrive solo nella propria sezione.
 
@@ -118,21 +118,24 @@ Il problema sta soprattutto nelle immagini sane. I difetti ricevono punteggi sim
 
 Il tipo di difetto conta. I pezzi mancanti restano facili anche su Owl e Cat, con AUROC sopra 92. Burrs e Stains scendono invece fino a 64.
 
-Abbiamo due possibili spiegazioni, ancora da verificare:
+Abbiamo cercato la causa in due direzioni.
 
-- **Posa sbagliata.** Succede in almeno un’immagine di Cat (Figura 2). Nel paper l’errore di posa più alto tra tutti gli oggetti è quello di Owl, mentre quello di Cat è molto basso. **[DA FARE: Aggiungere quante pose sono sbagliate per oggetto: cella 5.4]**
-- **Riflessi e superfici scure.** Il colore di ogni Gaussiana non cambia con il punto di vista, quindi il modello non può riprodurre un riflesso che si sposta. Le differenze di ombreggiatura in Owl (Figura 3) sono compatibili con questa idea, ma non la dimostrano.
+**Posa sbagliata.** Confrontiamo la sagoma dell’oggetto nell’immagine di test e in quella generata, senza contare la zona del difetto. Se si sovrappongono per meno del 90% (IoU), consideriamo la posa sbagliata. Succede in 49 immagini su 343 di Cat (14%), in 6 su 242 di Unicorn e in nessuna di Mallard e Owl. La soglia è una nostra scelta: con 0,85 le immagini di Cat sono 34, con 0,95 sono 67. La Figura 10 in appendice mostra i casi peggiori. Quattro delle 49 immagini sono sane e, con la soglia usata per scegliere gli esempi, diventano tutte falsi allarmi. Senza le 49 immagini l’image AUROC di Cat sarebbe 82,9 invece di 80,0: la posa spiega quindi solo una parte della difficoltà. Questo valore serve solo a capire l’errore e non è un risultato. Nel paper, invece, l’errore di posa di Cat è molto basso e quello di Owl è il più alto: non sappiamo da dove venga questa differenza.
+
+> *In parole semplici: su Cat, una volta su sette, la copia sana è fotografata dal punto sbagliato, quindi il confronto non ha senso.*
+
+**Riflessi e superfici scure.** In Owl le sagome coincidono quasi sempre, quindi questa misura non indica la posa come causa. Il colore di ogni Gaussiana non cambia con il punto di vista, e il modello non può riprodurre un riflesso che si sposta. Le differenze di ombreggiatura in Owl (Figura 3) sono compatibili con questa idea, ma non la dimostrano.
 
 ### Effetto delle impostazioni (ablation)
 
-Cambiamo una impostazione alla volta e lasciamo le altre ai valori standard. Ogni valore è la media sui quattro oggetti. Nelle prove su iterazioni e passi di posa riusiamo la posa iniziale trovata da LoFTR nell’esperimento standard, perché non dipende da queste due impostazioni.
+Cambiamo una impostazione alla volta e lasciamo le altre ai valori standard. Ogni valore è la media sui quattro oggetti. Nelle prove su iterazioni e passi di posa riusiamo la posa iniziale trovata da LoFTR nell’esperimento standard, perché non dipende da queste due impostazioni. Nelle prove sulle immagini di training usiamo 42 e 126 immagini, cioè il 20% e il 60% come nel paper, scelte a caso una volta sola (le 42 fanno parte delle 126). La posa iniziale si ricalcola solo se l’immagine scelta da LoFTR nell’esperimento standard non è tra quelle rimaste.
 
 **Tabella 4.** Ablation, media sui quattro oggetti.
 
 | Impostazione | Valore | Image AUROC | Pixel AUROC |
 |:---|:---:|:---:|:---:|
-| Immagini di training | 42 | DA FARE | DA FARE |
-|  | 126 | DA FARE | DA FARE |
+| Immagini di training | 42 | 73,5 | 97,4 |
+|  | 126 | 90,5 | 99,3 |
 |  | 210 (standard) | 90,2 | 99,4 |
 | Iterazioni di Gaussian Splatting | 7.000 | 90,8 | 99,4 |
 |  | 15.000 | 91,5 | 99,4 |
@@ -140,15 +143,29 @@ Cambiamo una impostazione alla volta e lasciamo le altre ai valori standard. Ogn
 | Passi di correzione della posa | 50 | 70,8 | 96,5 |
 |  | 100 | 85,7 | 98,5 |
 |  | 175 (standard) | 90,2 | 99,4 |
-|  | 250 | DA FARE | DA FARE |
+|  | 250 | 91,0 | 99,5 |
 
-**Passi di posa.** Contano molto: con 50 passi l’image AUROC medio scende da 90,2 a 70,8. Con 100 passi è 85,7, e la perdita viene quasi tutta da Cat, che passa da 80,0 a 63,7.
+![Figura 5](figure/ablation_grafici.png)
 
-**Iterazioni di Gaussian Splatting.** Contano poco: tra 7.000 e 30.000 iterazioni l’image AUROC varia di circa un punto e il pixel AUROC resta a 99,4. Con una sola esecuzione per valore non possiamo dire che 15.000 iterazioni siano meglio di 30.000.
+**Figura 5.** Image AUROC (sopra) e pixel AUROC (sotto) al variare di una impostazione alla volta. La linea nera è la media dei quattro oggetti, la fascia grigia indica il valore standard. Le due righe hanno scale diverse.
 
-**[DA FARE: Commento su immagini di training e 250 passi, quando ci sono i numeri. Aggiungere 2-3 esempi della stessa immagine con impostazioni diverse]**
+**Immagini di training.** Con 126 immagini il risultato è praticamente quello standard (90,5 contro 90,2). Con 42 l’image AUROC medio scende a 73,5 e peggiorano tutti gli oggetti, soprattutto Owl, da 85,4 a 61,1. Nel paper, sugli stessi quattro oggetti, la media è 91,7 con il 60% delle immagini e 80,7 con il 20%. L’andamento è lo stesso, ma con 42 immagini siamo più bassi di circa 7 punti, e la differenza più grande è su Mallard (78,6 contro 90,6). Non ne abbiamo verificato la causa: può dipendere da quali immagini sono state estratte, perché abbiamo provato una sola estrazione. La Figura 6 mostra un caso tipico su Owl: con meno immagini l’oggetto generato è meno pulito e anche l’immagine sana riceve un punteggio più alto.
 
-Per confronto, nel paper l’image AUROC smette di crescere in modo sostanziale dopo circa 175 passi di posa.
+> *In parole semplici: con poche foto la copia 3D viene peggio, e i suoi difetti vengono scambiati per difetti dell’oggetto.*
+
+![Figura 6](figure/ablation_esempi_foto.png)
+
+**Figura 6.** Owl con 42, 126 e 210 immagini di training. Per ogni immagine di test: sopra l’immagine sana generata, sotto la maschera vera (prima colonna) e la mappa di anomalia. Dentro ogni riga di mappe la scala dei colori è la stessa. Per ogni impostazione mostriamo l’oggetto che perde di più con il valore più basso e, tra le immagini sane e tra quelle difettose, quella con la variazione di punteggio mediana.
+
+**Passi di posa.** Contano molto: con 50 passi l’image AUROC medio scende da 90,2 a 70,8. Con 100 passi è 85,7, e la perdita viene quasi tutta da Cat, che passa da 80,0 a 63,7. Da 175 a 250 passi la media sale solo da 90,2 a 91,0: Unicorn, Mallard e Owl restano uguali, mentre Cat passa da 80,0 a 83,3. Con una sola esecuzione non possiamo dire se il miglioramento di Cat sia stabile. La Figura 7 mostra il motivo del calo: con 50 passi l’oggetto generato non è ancora allineato a quello della foto, quindi si accende tutta la sagoma, anche se l’oggetto è sano.
+
+![Figura 7](figure/ablation_esempi_passi.png)
+
+**Figura 7.** Mallard con 50, 100, 175 e 250 passi di posa. Stessa disposizione della Figura 6. Da 100 passi in poi si accende solo la zona del pezzo mancante.
+
+**Iterazioni di Gaussian Splatting.** Contano poco: tra 7.000 e 30.000 iterazioni l’image AUROC varia di circa un punto e il pixel AUROC resta a 99,4. Con una sola esecuzione per valore non possiamo dire che 15.000 iterazioni siano meglio di 30.000. Anche le immagini generate sono quasi identiche (Figura 9 in appendice).
+
+Anche nel paper l’image AUROC smette di crescere in modo sostanziale dopo circa 175 passi di posa.
 
 ## Difetti sintetici
 
@@ -210,6 +227,14 @@ Codice: https://github.com/sarafrtnt/AML-SplatPose. **[DA FARE: Elenco dei noteb
 
 ## Appendice
 
-![Figura 5](figure/esempi_03Mallard.png)
+![Figura 8](figure/esempi_03Mallard.png)
 
-**Figura 5.** Mallard. Stessa disposizione della Figura 1.
+**Figura 8.** Mallard. Stessa disposizione della Figura 1.
+
+![Figura 9](figure/ablation_esempi_iterazioni.png)
+
+**Figura 9.** Mallard con 7.000, 15.000 e 30.000 iterazioni di Gaussian Splatting. Stessa disposizione della Figura 6.
+
+![Figura 10](figure/pose_16Cat.png)
+
+**Figura 10.** Cat. Le sei immagini con la minore sovrapposizione tra le sagome. Sopra l’immagine di test, sotto quella generata.
